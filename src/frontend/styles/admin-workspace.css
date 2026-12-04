@@ -87,6 +87,20 @@ body:not(.light) #admin-content .terminal-title-admin { justify-self: start; pad
 }
 #admin-content .admin-tool-page .header-actions,
 #admin-content .admin-tool-page .wafpanel-toolbar { gap: 6px; }
+#tab-proxy .sbx-refresh-btn {
+  box-sizing: border-box;
+  width: 58px;
+  height: 33px;
+  flex: none;
+  align-self: center;
+  justify-content: center;
+  padding: 0;
+  white-space: normal;
+  text-transform: none;
+  letter-spacing: normal;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
 #admin-content .admin-tool-page .btn-primary { background: var(--admin-accent); border-color: var(--admin-accent); color: #081b1a; }
 #admin-content .admin-tool-page .btn-red { color: #ffaaa4; }
 #admin-content .admin-tool-page .form-input,

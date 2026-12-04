@@ -14,6 +14,9 @@ import { isValidTrafficCorrection, normalizeConnectionMode, normalizePingMode, n
 import { scheduleAgentConfigChanged, scheduleAgentReportModeChanged } from '../utils/agentConfigNotify.js';
 import { detectBillingCycle, detectCurrencySymbol, normalizeBillingCycle, normalizeCurrency, normalizePrice, renewExpireDateIfNeeded } from '../utils/serverBilling.js';
 import { THEME_PREVIEW_AUTH_TTL_SECONDS } from '../utils/config.js';
+import { handleProxyAdmin } from './proxyManagement.js';
+import { handleSbxDistributionAdmin } from './sbxSubscriptions.js';
+import { handleSbxSourceAdmin } from './sbxSources.js';
 
 const PING_NODE_FIELDS = ['custom_ct', 'custom_cu', 'custom_cm', 'custom_bd', 'node_1', 'node_2', 'node_3', 'node_4'];
 const THEME_PREVIEW_AUTH_COOKIE = 'cfsm_theme_preview_auth';
@@ -759,6 +762,22 @@ async function handleSendTestNotificationAction({ data }) {
 }
 
 const AUTHENTICATED_ADMIN_ACTION_HANDLERS = {
+  sbx_distribution_list: handleSbxDistributionAdmin,
+  sbx_source_list: handleSbxSourceAdmin,
+  sbx_source_save: handleSbxSourceAdmin,
+  sbx_source_refresh: handleSbxSourceAdmin,
+  sbx_source_delete: handleSbxSourceAdmin,
+  sbx_group_save: handleSbxDistributionAdmin,
+  sbx_group_delete: handleSbxDistributionAdmin,
+  sbx_subscription_save: handleSbxDistributionAdmin,
+  sbx_subscription_rotate: handleSbxDistributionAdmin,
+  sbx_subscription_revoke: handleSbxDistributionAdmin,
+  sbx_subscription_delete: handleSbxDistributionAdmin,
+  proxy_list: handleProxyAdmin,
+  proxy_enable: handleProxyAdmin,
+  proxy_revoke: handleProxyAdmin,
+  proxy_queue: handleProxyAdmin,
+  proxy_cancel: handleProxyAdmin,
   get_settings: handleGetSettingsAction,
   start_theme_preview: handleStartThemePreviewAction,
   save_theme_options: handleSaveThemeOptionsAction,

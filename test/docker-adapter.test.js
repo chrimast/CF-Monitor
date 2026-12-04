@@ -21,7 +21,7 @@ test('docker files exist for self-hosted panel', () => {
   assert.match(composeText, /cf-monitor/)
   assert.match(composeText, /8787:8787/)
   assert.match(composeText, /cf-monitor-data/)
-  assert.match(composeText, /API_SECRET/)
+  assert.match(composeText, /API_SECRET: \$\{API_SECRET:\?/)
   const dockerfileText = readFileSync(dockerfile, 'utf8')
   assert.match(dockerfileText, /node:22/)
   assert.match(dockerfileText, /build:frontend/)

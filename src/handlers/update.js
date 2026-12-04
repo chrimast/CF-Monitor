@@ -1,4 +1,6 @@
 import { saveMetricsHistory } from '../database/schema.js';
+import { getProxyReportHeaders } from './proxyManagement.js';
+import { PROXY_TOKEN_HEADER } from './proxyProtocol.js';
 import { getServerDetail, clearServerDetailCache, patchServerDetailCache } from '../utils/cache.js';
 import { evaluateTrafficAlert } from '../services/notification.js';
 import {
@@ -598,14 +600,27 @@ function _ensureBatchFlush(env) {
 export async function handleUpdate(request, env, ctx) {
   const discovery = { mode: '', code: '', id: '' };
   // authState 只在 secret 校验通过后置 ok，ua 复用核心流程里已加载的 settings，不额外查库。
-  const authState = { ok: false, ua: '' };
+  const authState = { ok: false, ua: '', proxyServerId: '' };
   const response = await handleUpdateCore(request, env, ctx, discovery, authState);
 
   // 自定义 UA 只下发给已认证且本次请求成功的 agent，401/400/404 一律不带，避免暴露。
   const attachUa = authState.ok && authState.ua && response.ok;
-  if (!discovery.mode && !attachUa) return response;
+  let proxyHeaders = null;
+  if (response.ok && authState.proxyServerId && request.headers.has(PROXY_TOKEN_HEADER)) {
+    try {
+      proxyHeaders = await getProxyReportHeaders(request, env.DB, authState.proxyServerId, authState.proxyIPv4);
+    } catch {
+      // Proxy storage failure must not turn a persisted report into a failed report.
+      console.warn('[Update] Proxy task exchange failed');
+    }
+  }
+  if (!discovery.mode && !attachUa && !proxyHeaders) return response;
 
   const headers = new Headers(response.headers);
+  if (proxyHeaders) {
+    for (const [name, value] of Object.entries(proxyHeaders)) headers.set(name, value);
+    headers.set('Cache-Control', 'no-store');
+  }
   if (attachUa) {
     headers.set(AGENT_UA_HEADER, authState.ua);
     headers.set('Cache-Control', 'no-store');
@@ -783,6 +798,10 @@ async function handleUpdateCore(request, env, ctx, discovery, authState = null) 
       latestSample.ts,
       agentVersion
     );
+    if (authState && secret && normalizedRequestId === id) {
+      authState.proxyServerId = id;
+      authState.proxyIPv4 = latestMetrics.ip_v4;
+    }
 
     const broadcastSamples = toBroadcastSamples(id, samples, regionCode, agentVersion, latestMetrics);
     cacheLatestReportUpdate(id, broadcastSamples, Date.now());

@@ -146,6 +146,15 @@
           :active-tab="activeTab"
           :selected-api-index="selectedApiIndex"
         />
+
+        <ProxyNodesPanel
+          v-if="activeTab === 'proxy' && !adminSiteLoading"
+          :key="selectedApiIndex"
+          :trans="trans"
+          :servers="servers"
+          :request="adminApiForSite"
+          :api-base="selectedApiBase"
+        />
       </div>
 
       <EditServerModal
@@ -569,6 +578,7 @@ import DatabasePanel from './components/DatabasePanel.vue'
 import ThemeStorePanel from './components/ThemeStorePanel.vue'
 import DnsHubPanel from './components/DnsHubPanel.vue'
 import WafPanel from './components/WafPanel.vue'
+import ProxyNodesPanel from './components/ProxyNodesPanel.vue'
 import EditServerModal from './components/EditServerModal.vue'
 import BatchEditServersModal from './components/BatchEditServersModal.vue'
 import DeleteServerModal from './components/DeleteServerModal.vue'
@@ -893,7 +903,8 @@ const adminTabs = [
   ['database', 'database', 'dbManagement'],
   ['themeStore', 'theme-store', 'themeStore'],
   ['dnshub', 'dnshub', 'dnshub'],
-  ['wafpanel', 'wafpanel', 'wafpanel']
+  ['wafpanel', 'wafpanel', 'wafpanel'],
+  ['proxy', 'proxy', 'proxyTab']
 ]
 
 const focusAdminTab = (event) => {

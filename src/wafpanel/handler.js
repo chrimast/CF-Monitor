@@ -251,14 +251,14 @@ async function agentRequest(node, method, pathWithQuery, { headers, body, fetchI
   const target = agentApiUrl(node.url, pathWithQuery)
   const parsed = new URL(target)
   const init = { method, headers, body }
-  const history = parsed.pathname.endsWith('/agent/api/logs_history')
-  if (history) init.redirect = 'manual'
+  const rejectRedirect = parsed.pathname.endsWith('/agent/api/logs_history') ||
+    parsed.pathname.endsWith('/agent/api/block_page_activate_v1')
+  if (rejectRedirect) init.redirect = 'manual'
   const response = needsSocketTransport(parsed)
     ? await socketHttpRequest(parsed, init, connectImpl)
     : await fetchImpl(target, init)
-  // A redirect must never send a history request to the legacy log handler.
-  if (history && response.status >= 300 && response.status < 400) {
-    throw new Error('WAF log history endpoint redirected')
+  if (rejectRedirect && response.status >= 300 && response.status < 400) {
+    throw new Error('WAF agent endpoint redirected')
   }
   return response
 }

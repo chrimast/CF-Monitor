@@ -6,9 +6,11 @@ services:
     ports:
       - "8787:8787"
     environment:
-      API_SECRET: ${API_SECRET:-changeme}
+      API_SECRET: ${API_SECRET:?Set a strong API_SECRET before starting CF-Monitor}
       APP_PASSWORD: ${APP_PASSWORD:-}
       API_USER_NAME: ${API_USER_NAME:-admin}
+      # Comma-separated exact HTTPS origins. Only allow origins you trust to serve subscription files.
+      SBX_SOURCE_ORIGINS: ${SBX_SOURCE_ORIGINS:-}
       PORT: "8787"
       HOST: "0.0.0.0"
       CF_MONITOR_DB: /data/cf-monitor.sqlite

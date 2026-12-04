@@ -6,6 +6,7 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { writeUpgradeResponse, bridgeSocketToWebSocket } from './websocket-http.js'
+import { fetchNodeSbxSource } from './node-sbx-source.js'
 
 function rewriteSql(sql) {
   return String(sql)
@@ -260,6 +261,8 @@ export async function createNodeApp(options = {}) {
     API_USER_NAME: options.apiUserName || process.env.API_USER_NAME || 'admin',
     DEBUG: options.debug || process.env.DEBUG || '',
     CORS_ALLOWED_ORIGINS: options.cors || process.env.CORS_ALLOWED_ORIGINS || '',
+    SBX_SOURCE_ORIGINS: options.sbxSourceOrigins ?? process.env.SBX_SOURCE_ORIGINS,
+    SBX_SOURCE_FETCH: options.sbxSourceFetch ?? fetchNodeSbxSource,
     RUNTIME: 'docker',
     __CF_MONITOR_SMTP_MODULE: new URL('./node-smtp.js', import.meta.url).href,
     DB,

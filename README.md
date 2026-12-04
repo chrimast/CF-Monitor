@@ -106,7 +106,13 @@ docker compose up -d --build
 
 当前 Docker 部署覆盖：登录、添加服务器、探针 HTTP `/update`、探针 WSS `/update`（仅面板在看时）、服务器列表、SQLite 持久化、实时 WebSocket、反向终端、每分钟定时任务、SMTP、静态前端资源、DNSHub 账号和 WAF 节点。无人看面板时探针自动改 HTTP 上报，全天监控不受影响。
 
-未设置 `API_SECRET` 时 Compose 会用占位值 `changeme`，只适合本机试跑，公网部署前必须换成强随机值。
+启动前必须设置强随机 `API_SECRET`。使用 SBX 时，通过 HTTPS 反向代理提供面板，并让 Agent 上报到完整的 `https://你的域名/update` 地址。
+
+## SBX 远程订阅源
+
+在 Docker Compose 的 `.env` 或 Worker 的环境变量中设置 `SBX_SOURCE_ORIGINS`，填入你信任的 HTTPS 站点，以英文逗号分隔，例如 `https://feed.example.com,https://backup.example.com:8443`。只填站点，包含实际端口，具体订阅地址在后台 **SBX → 远程订阅源** 添加。未配置允许名单时，远程下载不可用。
+
+添加来源后，可在创建订阅时选用该来源。每个来源可开启自动刷新，默认关闭。开启后，现有定时任务每 6 小时刷新，失败后间隔 12 小时重试，也可以手动刷新。页面会显示上次尝试、上次成功和下次刷新时间。对外订阅使用最近一次成功下载的节点列表。含凭据的源地址请通过 HTTPS 后台添加。
 
 ## 首次使用
 
