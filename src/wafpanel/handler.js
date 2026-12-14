@@ -113,41 +113,44 @@ function concatBytes(chunks) {
   return out
 }
 
-function decodeChunkedBody(body) {
-  let remaining = body
-  let decoded = ''
-  while (remaining) {
-    const lineEnd = remaining.indexOf('\r\n')
+// 分块编码的长度单位是字节，必须在字节上切片；按字符切会让中文等多字节内容越界。
+function readChunkedBody(bytes) {
+  const decoder = new TextDecoder()
+  const parts = []
+  let offset = 0
+  let complete = false
+  while (offset < bytes.length) {
+    let lineEnd = -1
+    for (let i = offset; i + 1 < bytes.length; i += 1) {
+      if (bytes[i] === 13 && bytes[i + 1] === 10) {
+        lineEnd = i
+        break
+      }
+    }
     if (lineEnd < 0) break
-    const size = Number.parseInt(remaining.slice(0, lineEnd), 16)
+    const size = Number.parseInt(decoder.decode(bytes.subarray(offset, lineEnd)), 16)
     if (!Number.isFinite(size) || size < 0) break
-    remaining = remaining.slice(lineEnd + 2)
-    if (size === 0) break
-    decoded += remaining.slice(0, size)
-    remaining = remaining.slice(size)
-    if (remaining.startsWith('\r\n')) remaining = remaining.slice(2)
+    offset = lineEnd + 2
+    if (size === 0) {
+      complete = true
+      break
+    }
+    parts.push(bytes.subarray(offset, offset + size))
+    if (bytes.length < offset + size + 2) break
+    offset += size
+    if (bytes[offset] === 13 && bytes[offset + 1] === 10) offset += 2
   }
-  return decoded
+  const joined = new Uint8Array(parts.reduce((total, part) => total + part.byteLength, 0))
+  let at = 0
+  for (const part of parts) {
+    joined.set(part, at)
+    at += part.byteLength
+  }
+  return { body: decoder.decode(joined), complete }
 }
 
 function httpBodyBytes(bytes, headerEnd) {
   return bytes.slice(headerEnd + 4)
-}
-
-function chunkedComplete(body) {
-  let remaining = body
-  while (remaining) {
-    const lineEnd = remaining.indexOf('\r\n')
-    if (lineEnd < 0) return false
-    const size = Number.parseInt(remaining.slice(0, lineEnd), 16)
-    if (!Number.isFinite(size) || size < 0) return false
-    remaining = remaining.slice(lineEnd + 2)
-    if (size === 0) return true
-    if (remaining.length < size + 2) return false
-    remaining = remaining.slice(size)
-    if (remaining.startsWith('\r\n')) remaining = remaining.slice(2)
-  }
-  return false
 }
 
 function tryParseHttpResponse(bytes, { complete = false } = {}) {
@@ -171,8 +174,9 @@ function tryParseHttpResponse(bytes, { complete = false } = {}) {
   const bodyBytes = httpBodyBytes(bytes, split)
   let body = new TextDecoder().decode(bodyBytes)
   if (String(headers['transfer-encoding'] || '').toLowerCase().includes('chunked')) {
-    if (!complete && !chunkedComplete(body)) return null
-    body = decodeChunkedBody(body)
+    const chunked = readChunkedBody(bodyBytes)
+    if (!complete && !chunked.complete) return null
+    body = chunked.body
   } else if (headers['content-length'] != null && headers['content-length'] !== '') {
     const need = Number(headers['content-length'])
     if (Number.isFinite(need) && bodyBytes.byteLength < need && !complete) return null
@@ -204,7 +208,8 @@ async function socketHttpRequest(parsed, init, connectImpl) {
     allowHalfOpen: true,
     ...(parsed.protocol === 'https:' ? { secureTransport: 'on' } : { secureTransport: 'off' })
   }
-  const socket = connect({ hostname: parsed.hostname, port }, options)
+  // Workers 的 connect() 同步返回 socket，Docker 运行时的 nodeConnect 返回 Promise，两者都要能用。
+  const socket = await connect({ hostname: parsed.hostname, port }, options)
   if (socket.opened) await socket.opened
   const encoder = new TextEncoder()
   const method = (init.method || 'GET').toUpperCase()

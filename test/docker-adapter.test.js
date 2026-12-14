@@ -402,3 +402,47 @@ test('node host forwards WAF history over its socket adapter and never follows r
   }
 })
 
+
+test('node host reaches an IP-address WAF agent through its real socket adapter', async () => {
+  const { createNodeApp } = await loadRuntime()
+  const { ensureWafpanelSchema } = await import('../src/wafpanel/handler.js')
+  const { createServer } = await import('node:http')
+  const map = { points: [{ lat: 1.35, lon: 103.82, country: '新加坡', countryCode: 'SG', ip: '198.51.100.7', count: 12 }] }
+  const seen = []
+  const agent = createServer((req, res) => {
+    seen.push({ url: req.url, authorization: req.headers.authorization })
+    const body = JSON.stringify(map)
+    if (req.url.startsWith('/agent/api/chunked')) {
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Transfer-Encoding': 'chunked' })
+      res.write(body.slice(0, 20))
+      setTimeout(() => res.end(body.slice(20)), 20)
+      return
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) })
+    res.end(body)
+  })
+  await new Promise((resolve) => agent.listen(0, '127.0.0.1', resolve))
+  try {
+    // 不传 connectImpl：走 Docker 运行时自带的 nodeConnect
+    const app = await createNodeApp({ apiSecret: SECRET, dbPath: ':memory:' })
+    await ensureWafpanelSchema(app.env.DB)
+    await app.env.DB.prepare('INSERT INTO wafpanel_nodes (id, name, url, token, created_at) VALUES (?, ?, ?, ?, ?)')
+      .bind('local-agent', 'local', `http://127.0.0.1:${agent.address().port}`, 'agent-token', new Date().toISOString())
+      .run()
+    const login = await app.fetch(new Request('http://cf-monitor.test/admin/api', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'login', username: 'admin', password: SECRET })
+    }))
+    const { token } = await login.json()
+    const headers = { Authorization: `Bearer ${token}` }
+    for (const path of ['map', 'chunked']) {
+      const response = await app.fetch(new Request(`http://cf-monitor.test/api/wafpanel/nodes/local-agent/${path}`, { headers }))
+      assert.equal(response.status, 200, path)
+      assert.deepEqual(await response.json(), map, path)
+    }
+    assert.deepEqual(seen.map((item) => item.url), ['/agent/api/map', '/agent/api/chunked'])
+    assert.ok(seen.every((item) => item.authorization === 'Bearer agent-token'))
+  } finally {
+    await new Promise((resolve) => agent.close(resolve))
+  }
+})
