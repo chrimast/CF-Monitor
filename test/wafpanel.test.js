@@ -267,7 +267,10 @@ const env = { DB: makeMemoryDb() }
   assert.ok(panel.includes('wafpanel-resource-state'))
   assert.ok(panel.includes('wafpanel-resource-main'))
   assert.match(panel, /systemFiltersOpen.value = !systemFiltersOpen.value/)
-  assert.ok(panel.includes('clampMapHover'))
+  // 提示框靠右 / 靠下时改用 right / bottom 定位，始终留在地图内
+  assert.ok(panel.includes('showMapTip'))
+  assert.match(panel, /style\.right = /)
+  assert.match(panel, /style\.bottom = /)
   assert.equal(/<label class="form-label">chain<\/label>/.test(panel), false)
   assert.ok(panel.includes('currentAutobanPreset'))
   assert.ok(panel.includes('wafpanel-preset-on'))
@@ -349,40 +352,35 @@ const env = { DB: makeMemoryDb() }
   assert.match(panel, /wafpanel-node-actions/)
   assert.match(panel, /@click="probeNodes"/)
   assert.ok(panel.includes("item.state === 'on' ? 'btn wafpanel-rule-on' : 'btn'"))
-  assert.ok(panel.includes('files/d3.min.js'))
-  assert.ok(panel.includes('files/topojson.min.js'))
-  assert.ok(panel.includes('files/datamaps.world.min.js'))
-  assert.ok(panel.includes('new Datamap'))
-  assert.ok(panel.includes("projection: 'mercator'"))
+  // 地图：本地预先投影的矢量路径，不再加载 d3 / topojson / datamaps
+  for (const gone of ['files/d3.min.js', 'files/topojson.min.js', 'files/datamaps.world.min.js', 'Datamap', 'datamaps', 'loadScriptOnce', 'mapInstance', 'projection.invert', 'setProjection', 'fitMapProjection', 'styleBubbles']) {
+    assert.equal(panel.includes(gone), false, gone)
+  }
+  assert.ok(panel.includes("import('../../../utils/worldMapData.js')"))
+  assert.ok(panel.includes('projectWorldPoint'))
+  assert.ok(panel.includes('fitWorldMap'))
+  assert.ok(panel.includes('ResizeObserver'))
   assert.ok(panel.includes('wafpanel-map-wrap'))
-  assert.ok(panel.includes('setProjection'))
+  assert.ok(panel.includes('wafpanel-world'))
   assert.ok(panel.includes('preserveAspectRatio'))
   assert.ok(panel.includes('xMidYMid meet'))
-  assert.ok(panel.includes('fitMapProjection'))
-  assert.ok(panel.includes('popupOnHover: true'))
-  assert.ok(panel.includes('geography.properties.name'))
+  assert.ok(panel.includes('v-for="country in worldCountries"'))
+  assert.ok(panel.includes('class="wafpanel-country"'))
+  assert.ok(panel.includes('v-for="pin in mapPins"'))
+  assert.ok(panel.includes('wafpanel-map-tip'))
+  assert.ok(panel.includes('countryLabel'))
+  assert.ok(panel.includes('currentLang'))
   assert.ok(panel.includes("agentGet('/map')"))
-  assert.ok(panel.includes('mapInstance.bubbles'))
   assert.ok(panel.includes('buildBubbles'))
   assert.ok(panel.includes('countryKey'))
   assert.ok(panel.includes('separateOverlappingBubbles'))
-  assert.ok(panel.includes('projection.invert'))
-  assert.ok(panel.includes('maxOffset'))
-  assert.ok(panel.includes('styleBubbles'))
   assert.ok(panel.includes('wafpanel-bubble-pin'))
   assert.ok(panel.includes('wafpanel-bubble-pulse'))
-  assert.ok(panel.includes('datamaps-bubble'))
-  assert.ok(panel.includes('getBoundingClientRect'))
-  assert.ok(panel.includes('clientLeft'))
-  assert.ok(panel.includes('data.code'))
-  assert.ok(panel.includes('animate: false'))
+  assert.ok(panel.includes('bubble.code'))
   assert.equal(panel.includes('getScreenCTM'), false)
   assert.ok(panel.includes('point.countryCode') || panel.includes('point.country'))
   assert.ok(panel.includes('point.city'))
   assert.match(panel, /item\.count \+= Number\(point\.count\) \|\| 0/)
-  assert.match(panel, /projection\.scale\(scale\)\.translate\(\[tx,\s*ty\]\)/)
-  assert.match(panel, /offsetWidth/)
-  assert.match(panel, /offsetHeight/)
   assert.equal(panel.includes('width / 6.2'), false)
   assert.equal(panel.includes('height / 1.7'), false)
   assert.equal(panel.includes('basemaps.cartocdn'), false)
@@ -414,10 +412,13 @@ const env = { DB: makeMemoryDb() }
   assert.match(css, /\.wafpanel-map svg[\s\S]*max-height:\s*100%/)
   assert.equal(/\.wafpanel-map svg[\s\S]*height:\s*100%\s*!important/.test(css), false)
   assert.match(css, /\.hoverinfo/)
-  assert.match(css, /\.datamaps-hoverover/)
-  assert.match(css, /\.datamaps-hoverover[\s\S]*max-height/)
-  assert.match(css, /\.datamaps-hoverover[\s\S]*overflow-y:\s*auto/)
-  assert.match(css, /\.datamaps-bubble/)
+  assert.match(css, /\.wafpanel-map-tip\s*\{[\s\S]*max-height/)
+  assert.match(css, /\.wafpanel-map-tip\s*\{[\s\S]*overflow-y:\s*auto/)
+  assert.match(css, /\.wafpanel-country\s*\{[\s\S]*fill:\s*#ECF2F5/)
+  assert.match(css, /\.wafpanel-country\s*\{[\s\S]*fill-rule:\s*evenodd/)
+  assert.match(css, /\.wafpanel-country\s*\{[\s\S]*vector-effect:\s*non-scaling-stroke/)
+  assert.match(css, /\.wafpanel-country:hover/)
+  assert.equal(css.includes('datamaps'), false)
   assert.match(css, /\.wafpanel-bubble-pin/)
   assert.match(css, /\.wafpanel-bubble-pin\s*\{[\s\S]*border:\s*1px solid #fff/)
   assert.match(css, /\.wafpanel-bubble-pin::after/)
@@ -716,4 +717,96 @@ function delayedPayloadSocket(httpText) {
   const probed = body.data.find((item) => item.id === created.body.data.id)
   assert.equal(probed.online, false)
   assert.equal(probed.status, 'offline')
+}
+
+{
+  // 世界地图数据与投影：预先投影的紧凑矢量路径，替代 d3 / topojson / datamaps
+  const fs = await import('node:fs')
+  const map = await import('../src/frontend/utils/worldMap.js')
+  const { default: countries } = await import('../src/frontend/utils/worldMapData.js')
+  const dataFile = new URL('../src/frontend/utils/worldMapData.js', import.meta.url)
+
+  assert.equal(map.WORLD_MAP_WIDTH, 1000)
+  assert.ok(map.WORLD_MAP_HEIGHT > 600 && map.WORLD_MAP_HEIGHT < 660)
+  assert.deepEqual(map.projectWorldPoint(-180, map.WORLD_MAP_LAT_TOP).map(Math.round), [0, 0])
+  const [rightX, bottomY] = map.projectWorldPoint(180, map.WORLD_MAP_LAT_BOTTOM)
+  assert.equal(Math.round(rightX), 1000)
+  assert.ok(Math.abs(bottomY - map.WORLD_MAP_HEIGHT) < 0.5)
+  const [sgX, sgY] = map.projectWorldPoint(103.8, 1.35)
+  assert.ok(sgX > 780 && sgX < 800 && sgY > 430 && sgY < 450)
+
+  // 数据：约 230 个国家、含中文名、不含南极洲，体积远小于原先的三份脚本（约 270 KB）
+  assert.ok(countries.length > 220)
+  const byCode = new Map(countries.map(([code, name, d]) => [code, { name, d }]))
+  assert.equal(byCode.get('CN').name, '中国')
+  assert.equal(byCode.get('US').name, '美国')
+  assert.equal(byCode.get('SG').name, '新加坡')
+  assert.equal(byCode.has('AQ'), false)
+  assert.ok(fs.statSync(dataFile).size < 120 * 1024)
+  for (const name of ['d3.min.js', 'topojson.min.js', 'datamaps.world.min.js']) {
+    assert.equal(fs.existsSync(new URL(`../public/files/${name}`, import.meta.url)), false, name)
+  }
+
+  // 路径：每个子路径形如 M x y l dx dy ... z；还原后坐标都在固定视图内，且没有跨日期变更线的拉长多边形
+  const numbers = (text) => text.match(/-?\d*\.?\d+/g).map(Number)
+  let minX = Infinity
+  let maxX = -Infinity
+  let minY = Infinity
+  let maxY = -Infinity
+  for (const [, name, d] of countries) {
+    assert.match(d, /^(M[-\d. ]+l[-\d. ]+z)+$/, name)
+    for (const sub of d.split('z').filter(Boolean)) {
+      const [moveTo, lineTo] = sub.slice(1).split('l')
+      let [x, y] = numbers(moveTo)
+      const xs = [x]
+      const deltas = numbers(lineTo)
+      assert.equal(deltas.length % 2, 0, name)
+      for (let i = 0; i < deltas.length; i += 2) {
+        x += deltas[i]
+        y += deltas[i + 1]
+        xs.push(x)
+        minY = Math.min(minY, y)
+        maxY = Math.max(maxY, y)
+      }
+      assert.ok(Math.max(...xs) - Math.min(...xs) < 600, name)
+      minX = Math.min(minX, ...xs)
+      maxX = Math.max(maxX, ...xs)
+    }
+  }
+  assert.ok(minX >= 0 && maxX <= 1000.05)
+  // 格陵兰北端、南美南端略超出投影范围，必须仍落在带留白的视图内，不被裁掉
+  assert.ok(minY >= -map.WORLD_MAP_PAD && maxY <= map.WORLD_MAP_HEIGHT + map.WORLD_MAP_PAD)
+
+  // 随容器等比居中缩放，四周留白；与 SVG viewBox + preserveAspectRatio="xMidYMid meet" 的结果一致
+  const viewWidth = map.WORLD_MAP_WIDTH + 2 * map.WORLD_MAP_PAD
+  const viewHeight = map.WORLD_MAP_HEIGHT + 2 * map.WORLD_MAP_PAD
+  assert.equal(map.WORLD_MAP_VIEWBOX, `${-map.WORLD_MAP_PAD} ${-map.WORLD_MAP_PAD} ${viewWidth} ${viewHeight}`)
+  const wide = map.fitWorldMap(1400, 560)
+  assert.ok(Math.abs(wide.scale - 560 / viewHeight) < 1e-9)
+  assert.ok(Math.abs(wide.offsetX - ((1400 - viewWidth * wide.scale) / 2 + map.WORLD_MAP_PAD * wide.scale)) < 1e-9)
+  assert.ok(Math.abs(wide.offsetY - map.WORLD_MAP_PAD * wide.scale) < 1e-9)
+  assert.ok(wide.offsetX > 0 && wide.offsetX + map.WORLD_MAP_WIDTH * wide.scale < 1400)
+  const narrow = map.fitWorldMap(700, 560)
+  assert.ok(Math.abs(narrow.scale - 700 / viewWidth) < 1e-9)
+  assert.ok(Math.abs(narrow.offsetX - map.WORLD_MAP_PAD * narrow.scale) < 1e-9)
+  assert.ok(narrow.offsetY > map.WORLD_MAP_PAD * narrow.scale)
+  assert.equal(map.WORLD_MAP_PAD, 30)
+  assert.equal(map.countryLabel('LT', '立陶宛', 'en'), 'Lithuania')
+  assert.equal(map.countryLabel('LT', '立陶宛', 'zh'), '立陶宛')
+  assert.equal(map.countryLabel('LT', '立陶宛', 'ja'), 'リトアニア')
+  assert.equal(map.countryLabel('', '索马里兰', 'en'), '索马里兰')
+  assert.equal(map.countryLabel('LT', '立陶宛', 'not a language'), '立陶宛')
+  assert.deepEqual(map.fitWorldMap(0, 0), { scale: 0, offsetX: 0, offsetY: 0 })
+
+  // 重叠气泡互相推开，但偏离原位不超过 28px；不重叠的保持不动
+  const nodes = [
+    { x: 100, y: 100, r: 10 },
+    { x: 102, y: 100, r: 10 },
+    { x: 400, y: 300, r: 8 }
+  ]
+  const spread = map.separateOverlappingBubbles(nodes)
+  assert.ok(Math.hypot(spread[0].x - spread[1].x, spread[0].y - spread[1].y) >= 20 + 6 - 0.5)
+  for (const node of spread.slice(0, 2)) assert.ok(Math.hypot(node.x - 101, node.y - 100) <= 28 + 1)
+  assert.deepEqual([spread[2].x, spread[2].y], [400, 300])
+  assert.deepEqual(map.separateOverlappingBubbles([{ x: 5, y: 5, r: 5 }]), [{ x: 5, y: 5, r: 5 }])
 }

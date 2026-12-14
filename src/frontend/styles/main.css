@@ -5882,13 +5882,28 @@ body:not(.light) .wafpanel-node-status.is-offline { color: #ffaaa4; }
     position: absolute;
     inset: 0;
     width: 100%;
-    height: auto;
+    height: 100%;
     max-width: 100%;
     max-height: 100%;
-    margin: auto;
 }
 
-.wafpanel-map .datamaps-hoverover {
+.wafpanel-country {
+    fill: #ECF2F5;
+    fill-rule: evenodd;
+    stroke: #8FA152;
+    stroke-width: 0.8;
+    vector-effect: non-scaling-stroke;
+}
+
+.wafpanel-country:hover {
+    fill: #D7E8E7;
+    stroke: #199C98;
+    stroke-width: 1;
+}
+
+.wafpanel-map-tip {
+    position: absolute;
+    z-index: 3;
     max-width: calc(100% - 16px);
     max-height: calc(100% - 16px);
     overflow-x: hidden;
@@ -5910,12 +5925,6 @@ body:not(.light) .wafpanel-node-status.is-offline { color: #ffaaa4; }
     word-break: break-all;
 }
 
-.wafpanel-map .datamaps-bubble {
-    fill: transparent;
-    stroke: none;
-    pointer-events: all;
-}
-
 .wafpanel-bubble-pin {
     position: absolute;
     box-sizing: border-box;
@@ -5930,7 +5939,7 @@ body:not(.light) .wafpanel-node-status.is-offline { color: #ffaaa4; }
     font-weight: 700;
     line-height: 1;
     text-shadow: 0 0 2px #7a1a1a;
-    pointer-events: none;
+    cursor: default;
     transform: translate(-50%, -50%);
     filter: drop-shadow(0 3px 6px rgba(189, 15, 15, 0.28));
 }

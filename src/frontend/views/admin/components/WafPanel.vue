@@ -87,7 +87,38 @@
       <div v-else-if="page === 'dashboard'" class="settings-section">
         <div class="wafpanel-dash">
           <div class="wafpanel-map-wrap">
-            <div id="wafpanel-map" class="wafpanel-map"></div>
+            <div ref="mapEl" class="wafpanel-map" @mouseleave="hideMapTip" @click.self="hideMapTip">
+              <svg
+                v-if="worldCountries.length"
+                class="wafpanel-world"
+                :viewBox="WORLD_MAP_VIEWBOX"
+                preserveAspectRatio="xMidYMid meet"
+              >
+                <path
+                  v-for="country in worldCountries"
+                  :key="country.key"
+                  class="wafpanel-country"
+                  :d="country.d"
+                  @mouseenter="showMapTip($event, countryLabel(country.code, country.name, currentLang))"
+                  @mousemove="moveMapTip($event)"
+                  @mouseleave="hideMapTip"
+                />
+              </svg>
+              <span
+                v-for="pin in mapPins"
+                :key="pin.key"
+                class="wafpanel-bubble-pin wafpanel-bubble-pulse"
+                :style="pin.style"
+                @mouseenter="showMapTip($event, pin.title, pin.lines)"
+                @mousemove="moveMapTip($event)"
+                @mouseleave="hideMapTip"
+                @click.stop="showMapTip($event, pin.title, pin.lines)"
+              >{{ pin.code }}</span>
+              <div v-if="mapTip" class="wafpanel-map-tip hoverinfo" :style="mapTip.style">
+                <strong>{{ mapTip.title }}</strong>
+                <div v-for="(line, index) in mapTip.lines" :key="index">{{ line }}</div>
+              </div>
+            </div>
           </div>
           <div class="wafpanel-side">
             <div class="stats-grid">
@@ -480,11 +511,12 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { http } from '../../../utils/http'
 import { buildAdminViewQuery, parseAdminViewQuery, sameAdminViewQuery } from '../../../utils/adminView.js'
-import { getPublicAssetUrl } from '../../../utils/config.js'
+import { currentLang } from '../../../utils/i18n.js'
+import { countryLabel, fitWorldMap, projectWorldPoint, separateOverlappingBubbles, WORLD_MAP_VIEWBOX } from '../../../utils/worldMap.js'
 
 const props = defineProps({
   trans: { type: Object, required: true },
@@ -505,6 +537,10 @@ const nodes = ref([])
 const currentNode = ref(null)
 const dashboard = ref({})
 const mapPoints = ref([])
+const worldCountries = shallowRef([])
+const mapEl = ref(null)
+const mapSize = reactive({ width: 0, height: 0 })
+const mapTip = ref(null)
 const logs = ref([])
 const logsTotal = ref(0)
 const logPage = ref(1)
@@ -621,15 +657,31 @@ const ruleList = computed(() => Object.keys(wafRules.value || {})
   .filter((key) => VISIBLE_RULES.includes(key) && !HIDDEN_RULES.includes(key))
   .map((key) => ({ key, label: RULE_NAMES[key] || key, state: wafRules.value[key].state || 'off' })))
 
-let mapInstance = null
-let mapResizeTimer = 0
+let mapObserver = null
+let mapMeasure = null
 
-const handleMapResize = () => {
-  clearTimeout(mapResizeTimer)
-  mapResizeTimer = setTimeout(() => {
-    renderMap()
-  }, 120)
+const stopMapObserver = () => {
+  if (mapObserver) mapObserver.disconnect()
+  if (mapMeasure) window.removeEventListener('resize', mapMeasure)
+  mapObserver = null
+  mapMeasure = null
 }
+
+watch(mapEl, (el) => {
+  stopMapObserver()
+  if (!el) return
+  mapMeasure = () => {
+    mapSize.width = el.clientWidth
+    mapSize.height = el.clientHeight
+  }
+  mapMeasure()
+  if (typeof ResizeObserver === 'function') {
+    mapObserver = new ResizeObserver(mapMeasure)
+    mapObserver.observe(el)
+  } else {
+    window.addEventListener('resize', mapMeasure)
+  }
+}, { flush: 'post' })
 
 const unwrap = (result) => {
   if (result?.error && result.status && result.status >= 400) throw new Error(result.message || result.error)
@@ -721,50 +773,11 @@ const nodeStatusColor = (item) => item.status === 'ok' || item.online === true
     ? 'var(--accent-red)'
     : 'var(--text-muted)'
 
-const loadScriptOnce = (src, attr) => new Promise((resolve, reject) => {
-  const existing = document.querySelector(`script[${attr}]`)
-  if (existing) {
-    if (existing.dataset.loaded === '1') return resolve()
-    existing.addEventListener('load', () => resolve(), { once: true })
-    existing.addEventListener('error', () => reject(new Error(src)), { once: true })
-    return
-  }
-  const script = document.createElement('script')
-  script.src = src
-  script.setAttribute(attr, '1')
-  script.onload = () => {
-    script.dataset.loaded = '1'
-    resolve()
-  }
-  script.onerror = () => reject(new Error(src))
-  document.head.appendChild(script)
-})
-
-const ensureDatamaps = async () => {
-  if (window.Datamap) return window.Datamap
-  await loadScriptOnce(getPublicAssetUrl('files/d3.min.js'), 'data-wafpanel-d3')
-  await loadScriptOnce(getPublicAssetUrl('files/topojson.min.js'), 'data-wafpanel-topojson')
-  await loadScriptOnce(getPublicAssetUrl('files/datamaps.world.min.js'), 'data-wafpanel-datamaps')
-  return window.Datamap
-}
-
-const fitMapProjection = (element) => {
-  const width = Math.max(element.offsetWidth || 720, 1)
-  const height = Math.max(element.offsetHeight || 560, 1)
-  const projection = window.d3.geo.mercator().scale(1).translate([0, 0])
-  const world = [[-180, 83], [180, -55]]
-  const topLeft = projection(world[0])
-  const bottomRight = projection(world[1])
-  const geoWidth = Math.abs(bottomRight[0] - topLeft[0]) || 1
-  const geoHeight = Math.abs(bottomRight[1] - topLeft[1]) || 1
-  const padX = Math.max(12, width * 0.03)
-  const padY = Math.max(18, height * 0.06)
-  const scale = Math.min((width - padX * 2) / geoWidth, (height - padY * 2) / geoHeight)
-  const tx = width / 2 - scale * (topLeft[0] + bottomRight[0]) / 2
-  const ty = height / 2 - scale * (topLeft[1] + bottomRight[1]) / 2 + height * 0.03
-  projection.scale(scale).translate([tx, ty])
-  const path = window.d3.geo.path().projection(projection)
-  return { path, projection }
+// 国家轮廓是预先投影好的紧凑路径，按需拆成独立的小文件，不依赖第三方地图库。
+const loadWorldMap = async () => {
+  if (worldCountries.value.length) return
+  const { default: data } = await import('../../../utils/worldMapData.js')
+  worldCountries.value = data.map(([code, name, d], index) => ({ key: `${code || 'x'}${index}`, code, name, d }))
 }
 
 const countryKey = (point) => {
@@ -804,12 +817,12 @@ const buildBubbles = () => {
     })
     grouped.set(key, item)
   })
-  return [...grouped.values()].map((item) => ({
+  return [...grouped.entries()].map(([key, item]) => ({
+    key,
     name: item.country,
     latitude: item.latSum / item.samples,
     longitude: item.lonSum / item.samples,
     radius: Math.min(18, 6 + Math.log(item.count + 1) * 2.6),
-    fillKey: 'ATTACK',
     country: item.country,
     code: item.code || '',
     count: item.count,
@@ -817,181 +830,56 @@ const buildBubbles = () => {
   }))
 }
 
-const separateOverlappingBubbles = (bubbles, projection) => {
-  if (!projection || bubbles.length < 2) return bubbles
-  const gap = 6
-  const maxOffset = 28
-  const nodes = bubbles.map((bubble) => {
-    const xy = projection([bubble.longitude, bubble.latitude]) || [0, 0]
-    return {
-      bubble,
-      originX: xy[0],
-      originY: xy[1],
-      x: xy[0],
-      y: xy[1],
-      r: Number(bubble.radius) || 6
-    }
+// 气泡按容器尺寸换算成屏幕坐标，窗口或布局变化只重算位置，不重画国家轮廓。
+const mapPins = computed(() => {
+  const { scale, offsetX, offsetY } = fitWorldMap(mapSize.width, mapSize.height)
+  if (!scale) return []
+  const placed = buildBubbles().map((bubble) => {
+    const [x, y] = projectWorldPoint(bubble.longitude, bubble.latitude)
+    return { ...bubble, x: offsetX + x * scale, y: offsetY + y * scale, r: bubble.radius }
   })
-  for (let pass = 0; pass < 8; pass++) {
-    for (let i = 0; i < nodes.length; i++) {
-      for (let j = i + 1; j < nodes.length; j++) {
-        const a = nodes[i]
-        const b = nodes[j]
-        let dx = b.x - a.x
-        let dy = b.y - a.y
-        let dist = Math.hypot(dx, dy)
-        const minDist = a.r + b.r + gap
-        if (dist >= minDist) continue
-        if (dist < 0.01) {
-          dx = 1
-          dy = 0
-          dist = 1
-        }
-        const push = (minDist - dist) / 2
-        const ux = dx / dist
-        const uy = dy / dist
-        a.x -= ux * push
-        a.y -= uy * push
-        b.x += ux * push
-        b.y += uy * push
-      }
+  return separateOverlappingBubbles(placed).map((bubble, index) => ({
+    key: bubble.key,
+    code: bubble.code,
+    title: bubble.country || bubble.name,
+    lines: bubble.rows.map((row) => `${row.city || bubble.country} ${row.ip} × ${row.count}`),
+    style: {
+      left: `${bubble.x}px`,
+      top: `${bubble.y}px`,
+      width: `${bubble.r * 2}px`,
+      height: `${bubble.r * 2}px`,
+      animationDelay: `${-((index * 0.17) % 1.8)}s`
     }
-  }
-  nodes.forEach((node) => {
-    let dx = node.x - node.originX
-    let dy = node.y - node.originY
-    const offset = Math.hypot(dx, dy)
-    if (offset > maxOffset) {
-      const scale = maxOffset / offset
-      node.x = node.originX + dx * scale
-      node.y = node.originY + dy * scale
-    }
-    const inverted = projection.invert([node.x, node.y])
-    if (!inverted) return
-    node.bubble.longitude = inverted[0]
-    node.bubble.latitude = inverted[1]
-  })
-  return bubbles
+  }))
+})
+
+// 提示框始终贴着鼠标并落在地图内：靠右 / 靠下时改用 right / bottom 定位。
+const showMapTip = (event, title, lines = []) => {
+  const el = mapEl.value
+  if (!el || !title) return
+  const rect = el.getBoundingClientRect()
+  const x = event.clientX - rect.left - el.clientLeft
+  const y = event.clientY - rect.top - el.clientTop
+  const style = {}
+  if (x > mapSize.width / 2) style.right = `${Math.max(8, mapSize.width - x + 12)}px`
+  else style.left = `${Math.max(8, x + 12)}px`
+  if (y > mapSize.height / 2) style.bottom = `${Math.max(8, mapSize.height - y + 12)}px`
+  else style.top = `${Math.max(8, y + 12)}px`
+  mapTip.value = { title, lines, style }
 }
 
-const styleBubbles = (el) => {
-  const svg = el.querySelector('svg')
-  el.querySelectorAll('.wafpanel-bubble-pin').forEach((node) => node.remove())
-  if (!svg) return
-  const wrapRect = el.getBoundingClientRect()
-  const nodes = svg.querySelectorAll('circle.datamaps-bubble')
-  nodes.forEach((circle, i) => {
-    const data = circle.__data__ || {}
-    const radius = Number(data.radius) || Number(circle.getAttribute('r')) || 6
-    circle.setAttribute('r', String(radius))
-    circle.setAttribute('fill', 'transparent')
-    circle.setAttribute('stroke', 'none')
-    const box = circle.getBoundingClientRect()
-    if (!box.width && !box.height) return
-    const pin = document.createElement('span')
-    pin.className = 'wafpanel-bubble-pin wafpanel-bubble-pulse'
-    pin.style.left = `${box.left + box.width / 2 - wrapRect.left - el.clientLeft}px`
-    pin.style.top = `${box.top + box.height / 2 - wrapRect.top - el.clientTop}px`
-    pin.style.width = `${radius * 2}px`
-    pin.style.height = `${radius * 2}px`
-    pin.style.animationDelay = `${-((i * 0.17) % 1.8)}s`
-    pin.textContent = data.code || ''
-    el.appendChild(pin)
-  })
+const moveMapTip = (event) => {
+  if (mapTip.value) showMapTip(event, mapTip.value.title, mapTip.value.lines)
 }
 
-const clampMapHover = (el) => {
-  const hover = el.querySelector('.datamaps-hoverover')
-  if (!hover || hover.style.display === 'none') return
-  const pad = 8
-  const maxW = Math.max(160, el.clientWidth - pad * 2)
-  const maxH = Math.max(120, el.clientHeight - pad * 2)
-  hover.style.maxWidth = `${maxW}px`
-  hover.style.maxHeight = `${maxH}px`
-  hover.style.overflowY = 'auto'
-  hover.style.boxSizing = 'border-box'
-  const rect = hover.getBoundingClientRect()
-  const wrap = el.getBoundingClientRect()
-  let left = parseFloat(hover.style.left) || 0
-  let top = parseFloat(hover.style.top) || 0
-  if (left + rect.width > wrap.width - pad) left = Math.max(pad, wrap.width - rect.width - pad)
-  if (left < pad) left = pad
-  if (top + rect.height > wrap.height - pad) top = Math.max(pad, wrap.height - rect.height - pad)
-  if (top < pad) top = pad
-  hover.style.left = `${left}px`
-  hover.style.top = `${top}px`
-}
-
-const renderMap = async () => {
-  await nextTick()
-  const el = document.getElementById('wafpanel-map')
-  if (!el) return
-  const Datamap = await ensureDatamaps()
-  if (!Datamap) return
-  if (mapInstance) {
-    el.innerHTML = ''
-    mapInstance = null
-  }
-  el.innerHTML = ''
-  mapInstance = new Datamap({
-    element: el,
-    scope: 'world',
-    projection: 'mercator',
-    responsive: false,
-    height: el.offsetHeight || 560,
-    width: el.offsetWidth || 720,
-    setProjection: fitMapProjection,
-    fills: { defaultFill: '#ECF2F5', ATTACK: '#BD0F0F' },
-    geographyConfig: {
-      hideAntarctica: true,
-      borderWidth: 0.8,
-      borderColor: '#8FA152',
-      highlightOnHover: true,
-      highlightFillColor: '#D7E8E7',
-      highlightBorderColor: '#199C98',
-      highlightBorderWidth: 1,
-      popupOnHover: true,
-      popupTemplate: (geography) => `<div class="hoverinfo">${geography.properties.name}</div>`
-    },
-    bubblesConfig: {
-      animate: false,
-      borderWidth: 2,
-      borderColor: '#fff',
-      fillOpacity: 1,
-      highlightOnHover: true,
-      highlightFillColor: '#BD0F0F',
-      highlightBorderColor: '#fff',
-      highlightBorderWidth: 1,
-      popupOnHover: true,
-      popupTemplate: (_geo, data) => {
-        const rows = (data.rows || []).map((row) => `${row.city || data.country} ${row.ip} × ${row.count}`).join('<br>')
-        return `<div class="hoverinfo"><strong>${data.country || data.name}</strong><br>${rows}</div>`
-      }
-    }
-  })
-  const svg = el.querySelector('svg')
-  if (svg) {
-    svg.setAttribute('preserveAspectRatio', 'xMidYMid meet')
-    svg.setAttribute('width', '100%')
-    svg.setAttribute('height', '100%')
-    svg.setAttribute('viewBox', `0 0 ${el.offsetWidth || 720} ${el.offsetHeight || 560}`)
-  }
-  const { projection } = fitMapProjection(el)
-  const bubbles = separateOverlappingBubbles(buildBubbles(), projection)
-  if (bubbles.length) mapInstance.bubbles(bubbles)
-  styleBubbles(el)
-  const originalPopup = mapInstance.updatePopup.bind(mapInstance)
-  mapInstance.updatePopup = function (element, data, options) {
-    originalPopup(element, data, options)
-    const clamp = () => clampMapHover(el)
-    if (element && element.on) element.on('mousemove.wafclamp', clamp)
-    requestAnimationFrame(clamp)
-  }
-  window.removeEventListener('resize', handleMapResize)
-  window.addEventListener('resize', handleMapResize)
+const hideMapTip = () => {
+  mapTip.value = null
 }
 
 const loadDashboard = async () => {
+  const worldMapReady = loadWorldMap().catch((err) => {
+    error.value = err.message || String(err)
+  })
   const [d, mapData, geoCfg, rules] = await Promise.all([
     agentGet('/dashboard'),
     agentGet('/map'),
@@ -1003,11 +891,7 @@ const loadDashboard = async () => {
   Object.assign(geo, { state: geoCfg.state || 'off', action: geoCfg.action || 'deny', rules: geoCfg.rules || [] })
   geoRulesText.value = (geo.rules || []).join(',')
   wafRules.value = rules || {}
-  try {
-    await renderMap()
-  } catch (err) {
-    error.value = err.message || String(err)
-  }
+  await worldMapReady
 }
 
 const loadLogs = async (pageNo = 1) => {
@@ -1559,10 +1443,6 @@ watch(() => [route.query.tab, route.query.wafPage, route.query.wafNode], async (
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('resize', handleMapResize)
-  clearTimeout(mapResizeTimer)
-  const el = document.getElementById('wafpanel-map')
-  if (el) el.innerHTML = ''
-  mapInstance = null
+  stopMapObserver()
 })
 </script>
