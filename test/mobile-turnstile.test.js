@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
-import { createNodeApp } from '../src/runtime/node-host.js';
+import { createTestApp } from './support/worker-harness.js';
 import worker from '../src/index.js';
 
 const path = '/verify/turnstile';
@@ -26,19 +26,19 @@ async function checkPage(response) {
 }
 
 test('shared Worker serves a widget-only, non-cacheable page from configured public key', async () => {
-  const app = await createNodeApp({ apiSecret: 'fixture-secret-for-tests', dbPath: ':memory:' });
+  const app = await createTestApp({ apiSecret: 'fixture-secret-for-tests', dbPath: ':memory:' });
   await app.env.DB.prepare('INSERT OR REPLACE INTO settings (key,value) VALUES (?,?)')
     .bind('site_options', JSON.stringify(settings)).run();
   await checkPage(await worker.fetch(new Request(`https://panel.test${path}`), app.env, {}));
-  // The Docker HTTP adapter sees reverse-proxied TLS requests as internal HTTP.
+  // A TLS-terminating proxy can hand the Worker an http:// URL; the page must still render.
   await checkPage(await app.fetch(new Request(`http://panel.test${path}`)));
 });
 
 test('widget refuses to render for disabled or malformed configuration', async () => {
-  const app = await createNodeApp({ apiSecret: 'fixture-secret-for-tests', dbPath: ':memory:' });
+  const app = await createTestApp({ apiSecret: 'fixture-secret-for-tests', dbPath: ':memory:' });
   const url = `https://panel.test${path}`;
   assert.equal((await app.fetch(new Request(url))).status, 404);
-  const malformedApp = await createNodeApp({ apiSecret: 'fixture-secret-for-tests', dbPath: ':memory:' });
+  const malformedApp = await createTestApp({ apiSecret: 'fixture-secret-for-tests', dbPath: ':memory:' });
   await malformedApp.env.DB.prepare('INSERT OR REPLACE INTO settings (key,value) VALUES (?,?)')
     .bind('site_options', JSON.stringify({ ...settings, turnstile_site_key: '</script><script>alert(1)</script>' })).run();
   assert.equal((await malformedApp.fetch(new Request(url))).status, 404);
@@ -46,7 +46,7 @@ test('widget refuses to render for disabled or malformed configuration', async (
 
 test('global verification independently redeems login and config tokens before protected API access', async (t) => {
   const secret = 'fixture-secret-for-tests';
-  const app = await createNodeApp({ apiSecret: secret, dbPath: ':memory:' });
+  const app = await createTestApp({ apiSecret: secret, dbPath: ':memory:' });
   await app.env.DB.prepare('INSERT OR REPLACE INTO settings (key,value) VALUES (?,?)')
     .bind('site_options', JSON.stringify({ ...settings, turnstile_enabled: 'true', is_public: 'false' })).run();
   const redeemed = new Set();
@@ -87,7 +87,7 @@ test('global verification independently redeems login and config tokens before p
 });
 
 test('widget starts only for a native main-frame port and sends exactly one provider result', async () => {
-  const app = await createNodeApp({ apiSecret: 'fixture-secret-for-tests', dbPath: ':memory:' });
+  const app = await createTestApp({ apiSecret: 'fixture-secret-for-tests', dbPath: ':memory:' });
   await app.env.DB.prepare('INSERT OR REPLACE INTO settings (key,value) VALUES (?,?)')
     .bind('site_options', JSON.stringify(settings)).run();
   const html = await checkPage(await app.fetch(new Request(`https://panel.test${path}`)));

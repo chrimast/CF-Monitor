@@ -208,7 +208,7 @@ async function socketHttpRequest(parsed, init, connectImpl) {
     allowHalfOpen: true,
     ...(parsed.protocol === 'https:' ? { secureTransport: 'on' } : { secureTransport: 'off' })
   }
-  // Workers 的 connect() 同步返回 socket，Docker 运行时的 nodeConnect 返回 Promise，两者都要能用。
+  // connect() 可能同步返回 socket，也可能返回 Promise（测试里的注入实现），统一等待。
   const socket = await connect({ hostname: parsed.hostname, port }, options)
   if (socket.opened) await socket.opened
   const encoder = new TextEncoder()

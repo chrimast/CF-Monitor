@@ -1,5 +1,7 @@
 # Upstream integration: 2.8.7 into CF-Monitor
 
+> 状态说明：Docker 运行方式和 SBX 代理功能已从本仓库移除，现在只维护 Cloudflare Worker。下文是当时的整合记录，涉及 Docker / SBX 的部分仅供追溯。
+
 ## Provenance
 
 - Fork starting point: `a92c09f` (local `main`).

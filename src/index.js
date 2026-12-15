@@ -2,8 +2,6 @@ import { initDatabase, weeklyCleanup, getMetricsHistory, clearHistory } from './
 import { checkOfflineNodes, checkExpiringServers, checkResourceAlerts } from './services/notification.js';
 import { updateDatabase } from './database/updateDatabase.js';
 import { handleAdminAPI } from './handlers/admin.js';
-import { handleSbxSubscriptionExport } from './handlers/sbxSubscriptions.js';
-import { runScheduledSbxSourceRefresh } from './handlers/sbxSources.js';
 import { handleDnshubRequest, runPreferredIpJobs } from './dnshub/handler.js';
 import { handleWafpanelRequest } from './wafpanel/handler.js';
 import { serveFrontend } from './handlers/frontend.js';
@@ -212,12 +210,7 @@ export default {
     }
 
     if (method === 'GET' && path === '/health') {
-      return createSuccessResponse({ ok: true, runtime: env.RUNTIME || 'worker' });
-    }
-
-    const sbxSubscription = method === 'GET' && /^\/api\/sbx\/sub\/([^/]+)$/.exec(path);
-    if (sbxSubscription) {
-      return handleSbxSubscriptionExport(env.DB, sbxSubscription[1], url.searchParams.get('format'));
+      return createSuccessResponse({ ok: true, runtime: 'worker' });
     }
 
     if (path === '/verify/turnstile') {
@@ -564,9 +557,6 @@ export default {
       debug('[Cron] 开始执行优选 IP 定时任务');
       await runPreferredIpJobs(env.DB, globalThis.fetch, now.getTime());
       debug('[Cron] 优选 IP 定时任务完成');
-    }
-    if (cron === '*/1 * * * *' && !rotating) {
-      await runScheduledSbxSourceRefresh(env, event.scheduledTime ?? now.getTime());
     }
     if (env.DEBUG == 1) {
       if (cron === '0 0 * * 0') {

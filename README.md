@@ -1,6 +1,6 @@
 # CF-Monitor
 
-已整合上游 2.8.7：自动发现建号、D1 批处理、站点/外观备份、多语言及通知语言、TCP/UDP 告警、上报尺寸保护和小组件更新。Docker/SQLite 与 Workers/D1 共用接口。完整提交覆盖、认证差异及本地验证见 [整合记录](docs/upstream-integration-2.8.7.md)。上游后续的 App 口令跳过验证和静态 UA Cookie 放行方案未采用，客户端继续走现有登录与 Turnstile 流程。
+已整合上游 2.8.7：自动发现建号、D1 批处理、站点/外观备份、多语言及通知语言、TCP/UDP 告警、上报尺寸保护和小组件更新。完整提交覆盖、认证差异及本地验证见 [整合记录](docs/upstream-integration-2.8.7.md)。上游后续的 App 口令跳过验证和静态 UA Cookie 放行方案未采用，客户端继续走现有登录与 Turnstile 流程。
 
 基于 [huilang-me/CF-Server-Monitor](https://github.com/huilang-me/CF-Server-Monitor) 的自用分支。
 
@@ -64,7 +64,7 @@ https://cf-monitor.chrimast.workers.dev
 
 Workers 免费套餐全账号最多 5 条 Cron。当前部署只挂 **1 条**每分钟触发器；离线检测、资源告警、到期提醒、优选 IP 的实际执行间隔在后台「设置」里用下拉选择（例如每 5 分钟 / 每 6 小时）。默认：离线/告警每分钟，到期/优选每小时。
 
-探针全天监控走 HTTP `POST /update`，历史图表、离线检测和告警不依赖 WSS。只有打开面板（约 2 分钟内）才允许 Agent WSS，避免 Durable Objects 时长被 24 小时长连接占满。Worker 和 Docker 共用这一逻辑。
+探针全天监控走 HTTP `POST /update`，历史图表、离线检测和告警不依赖 WSS。只有打开面板（约 2 分钟内）才允许 Agent WSS，避免 Durable Objects 时长被 24 小时长连接占满。
 
 未配置 `CF_ACCOUNT_ID` 时，push 不会部署（工作流 `check` 会跳过），避免空跑失败。
 
@@ -85,35 +85,6 @@ Workers 免费套餐全账号最多 5 条 Cron。当前部署只挂 **1 条**每
 
 长期使用仍建议方式一或方式二。
 
-## 方式四：Docker Compose（自托管面板）
-
-面板也可以跑在本机 Docker 里，数据用 SQLite 卷，不走 Cloudflare D1 / Durable Objects。探针 `cf-probe`、WAF Agent 仍装在被监控机器上，不要塞进这个面板容器。
-
-```bash
-git clone https://github.com/chrimast/CF-Monitor.git
-cd CF-Monitor
-export API_SECRET='换成足够长的随机值'
-docker compose up -d --build
-```
-
-- 面板：`http://<主机>:8787`
-- 后台：`http://<主机>:8787/admin#/admin`
-- 健康检查：`GET /health`，应返回 `{"ok":true,"runtime":"docker"}`
-- 数据：Compose 卷 `cf-monitor-data` → 容器 `/data/cf-monitor.sqlite`
-- 环境变量：`API_SECRET`（必填，探针密钥 + 后台初始密码）、`API_USER_NAME`（默认 `admin`）
-
-探针安装命令里的上报地址改成 `http://<主机>:8787`（或你的反代域名），路径仍是 `/update`。用户名默认 `admin`，初始密码等于 `API_SECRET`。
-
-当前 Docker 部署覆盖：登录、添加服务器、探针 HTTP `/update`、探针 WSS `/update`（仅面板在看时）、服务器列表、SQLite 持久化、实时 WebSocket、反向终端、每分钟定时任务、SMTP、静态前端资源、DNSHub 账号和 WAF 节点。无人看面板时探针自动改 HTTP 上报，全天监控不受影响。
-
-启动前必须设置强随机 `API_SECRET`。使用 SBX 时，通过 HTTPS 反向代理提供面板，并让 Agent 上报到完整的 `https://你的域名/update` 地址。
-
-## SBX 远程订阅源
-
-在 Docker Compose 的 `.env` 或 Worker 的环境变量中设置 `SBX_SOURCE_ORIGINS`，填入你信任的 HTTPS 站点，以英文逗号分隔，例如 `https://feed.example.com,https://backup.example.com:8443`。只填站点，包含实际端口，具体订阅地址在后台 **SBX → 远程订阅源** 添加。未配置允许名单时，远程下载不可用。
-
-添加来源后，可在创建订阅时选用该来源。每个来源可开启自动刷新，默认关闭。开启后，现有定时任务每 6 小时刷新，失败后间隔 12 小时重试，也可以手动刷新。页面会显示上次尝试、上次成功和下次刷新时间。对外订阅使用最近一次成功下载的节点列表。含凭据的源地址请通过 HTTPS 后台添加。
-
 ## 首次使用
 
 1. 打开 `/admin#/admin`
@@ -123,7 +94,7 @@ docker compose up -d --build
 5. Linux (systemd) 复制的是一行 `curl | sudo sh`，以 root 安装系统服务（`/usr/local/bin/cf-probe`）。反向终端和文件管理以 root 运行。OpenWrt/Alpine/群晖/FreeBSD/macOS/Windows 仍按所选系统安装。
 6. 需要终端时：对该机点 **TERM** 进入工作台；右侧是文件管理。关掉窗口后自动关闭
 
-探针上报地址：Cloudflare 部署用 Worker 的 `/update`，例如 `https://cf-monitor.<子域>.workers.dev/update`；Docker 部署用 `http://<主机>:8787/update`。
+探针上报地址：Cloudflare 部署用 Worker 的 `/update`，例如 `https://cf-monitor.<子域>.workers.dev/update`。
 
 ## 本机用 Wrangler 部署（有 Token 时）
 
@@ -153,11 +124,6 @@ Cloudflare：
 - `/admin#/admin` 能打开登录页
 - 未登录不能连终端 WebSocket
 
-Docker：
-
-- `GET /health` 返回 `runtime: docker`
-- `API_SECRET` 不是默认 `changeme`
-- 探针 `WORKER_URL` 指向该面板的 `/update`
 
 ## Agent
 

@@ -2,14 +2,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-test('Docker host preserves upstream atomic D1 batches', () => {
-  const host = readFileSync(new URL('../src/runtime/node-host.js', import.meta.url), 'utf8');
-  assert.match(host, /async batch\(statements\)/);
-  assert.match(host, /SAVEPOINT d1_batch/);
-  assert.match(host, /ROLLBACK TO d1_batch/);
-  assert.match(host, /statement\.columns\(\)\.length/);
-});
-
 test('upstream import and installers retain fork-owned protected settings and probe options', () => {
   const settings = readFileSync(new URL('../src/utils/settings.js', import.meta.url), 'utf8');
   const admin = readFileSync(new URL('../src/frontend/views/admin/index.vue', import.meta.url), 'utf8');

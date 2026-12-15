@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import test from 'node:test';
-import { createNodeApp } from '../src/runtime/node-host.js';
+import { createTestApp } from './support/worker-harness.js';
 import { clearSiteSettingsCache } from '../src/utils/settings.js';
 
 const apiSecret = 'fixture-admin-and-agent-secret';
@@ -16,7 +16,7 @@ const history = (server, hours = 24) => `/api/history/all?id=${server}&hours=${h
 const reads = ['/api/servers', detail(id), history(id)];
 
 async function fixture(options = {}) {
-  const app = await createNodeApp({ apiSecret, appPassword, dbPath: ':memory:', ...options });
+  const app = await createTestApp({ apiSecret, appPassword, dbPath: ':memory:', ...options });
   for (const [server, name, isHidden, partition] of [[id, 'Visible', '0', 1], [hidden, 'Hidden', '1', 2]]) {
     await app.env.DB.prepare('INSERT INTO servers (id, name, is_hidden, history_partition_id) VALUES (?, ?, ?, ?)')
       .bind(server, name, isHidden, partition).run();
@@ -67,17 +67,6 @@ test('App access defaults to disabled, rejects short config, and accepts only th
   }
   const { request } = await fixture({ apiSecret: appPassword });
   await expectStatus(request(reads[0], appHeader), 401);
-});
-
-test('Docker host reads the opt-in App credential from the environment', async t => {
-  const previous = process.env.APP_PASSWORD;
-  process.env.APP_PASSWORD = appPassword;
-  t.after(() => {
-    if (previous === undefined) delete process.env.APP_PASSWORD;
-    else process.env.APP_PASSWORD = previous;
-  });
-  const { request } = await fixture({ appPassword: undefined });
-  await expectStatus(request(reads[0], appHeader), 200);
 });
 
 test('public behavior stays anonymous and App access keeps the same hidden-node and 24h history limits', async () => {

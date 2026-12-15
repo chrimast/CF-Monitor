@@ -1,6 +1,6 @@
 # CF-Server-Monitor 全局 API 文档
 
-> **CF-Monitor 整合版本：2.8.7 CF-Monitor。** 已核对上游至 `1be24f0`，认证差异见 [整合记录](docs/upstream-integration-2.8.7.md)。`X-App-Password`、自定义 User-Agent、`cfsm_ua` Cookie 均不能代替 JWT 登录或 Turnstile。Docker 与 Workers 使用相同 API；新 D1 先请求 `/api/config` 初始化数据表。`/api/servers` 最新数据库指标存在约 30 秒缓存，实时 `latestReportUpdates` 单独返回。
+> **CF-Monitor 整合版本：2.8.7 CF-Monitor。** 已核对上游至 `1be24f0`，认证差异见 [整合记录](docs/upstream-integration-2.8.7.md)。`X-App-Password`、自定义 User-Agent、`cfsm_ua` Cookie 均不能代替 JWT 登录或 Turnstile。新 D1 先请求 `/api/config` 初始化数据表。`/api/servers` 最新数据库指标存在约 30 秒缓存，实时 `latestReportUpdates` 单独返回。
 
 > 面向 CF-Server-Monitor 项目维护者和集成方的全局 REST / WebSocket API 参考。
 > 本文档覆盖 Workers 全部公开端点、管理端端点、维护端点、鉴权机制、错误码、数据结构与 WebSocket 实时推送协议。
@@ -131,7 +131,6 @@
 #### E. 可选只读 App 口令
 
 - 用 `openssl rand -hex 32` 生成独立的 `APP_PASSWORD`（64 个小写十六进制字符）。不要与管理员密码、`API_SECRET` 或 JWT 签名密钥共用。未配置或格式不符时关闭。
-- Docker：通过容器环境注入 `APP_PASSWORD`。Compose 支持从环境或私有 `.env` 读取。轮换或停用后重建容器。
 - Workers：在 Worker 的 Variables and Secrets 中配置 `APP_PASSWORD`，类型选 Secret。轮换时替换该 Secret，停用时移除。`wrangler dev --local` 可通过私有 `.dev.vars` 提供测试值。
 - 仅通过 HTTPS 请求头 `X-App-Password` 发送，避免写入 URL、Cookie、日志或前端静态配置。口令不在面板设置、配置响应或备份中。
 - 私有站点允许读取 `GET /api/servers`、`GET /api/server?id=…`、`GET /api/history/all?id=…&hours=…`。缺少或错误口令时仍需 JWT。公开站点仍可匿名读取。App 口令只能看到非隐藏节点，历史沿用原有时长白名单且最多 24 小时。成功响应标记 `Cache-Control: no-store`。

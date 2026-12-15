@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createSqliteD1 } from '../src/runtime/node-host.js';
+import { createSqliteD1 } from './support/worker-harness.js';
 
 test('SQLite D1 batches return ordered query results and roll back failed writes', async () => {
   const db = createSqliteD1(':memory:');
