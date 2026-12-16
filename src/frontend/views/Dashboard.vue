@@ -289,7 +289,12 @@
 
     <div id="view-map" class="view-panel" :class="{ active: currentView === 'map' }">
       <div class="map-wrapper">
-        <div ref="mapContainer" id="map-container"></div>
+        <DashboardWorldMap
+          v-if="currentView === 'map'"
+          :region-stats="regionStats"
+          :lang="currentLang"
+          :server-label="trans.servers"
+        />
       </div>
     </div>
     </template>
@@ -387,6 +392,7 @@ import LatencyOverview from '../components/LatencyOverview.vue'
 import Footer from '../components/Footer.vue'
 import OsIcon from '../components/OsIcon.vue'
 import LiveConnectionTimeoutModal from '../components/LiveConnectionTimeoutModal.vue'
+import DashboardWorldMap from '../components/DashboardWorldMap.vue'
 import { fetchConfig, fetchServersAll, fetchServersAllWithProgress, formatBytes, createLiveSocket, getFlagRegionCode, isServerOnline, normalizeLiveSocketTimeoutMinutes } from '../utils/api.js'
 import { calcTrafficUsagePercent, getUsageColor } from '../composables/useServerCardData'
 import { getTitle, hasMultipleApiBases, getApiBases, getPublicAssetUrl } from '../utils/config'
@@ -443,7 +449,6 @@ const filterMeasure = ref(null)
 const filterMoreMeasure = ref(null)
 const filterVisibleCount = ref(Number.POSITIVE_INFINITY)
 const filterMoreOpen = ref(false)
-const mapInitialized = ref(false)
 const liveConnected = ref(false)
 const isLoading = ref(true)
 const sitesRemaining = ref(0)
@@ -678,12 +683,6 @@ const switchView = (viewName) => {
   const normalizedView = normalizeDashboardView(viewName, sysConfig.value.display_mode)
   currentView.value = normalizedView
   localStorage.setItem(STORAGE.VIEW_PREFERENCE, normalizedView)
-  if (normalizedView === 'map' && !mapInitialized.value) {
-    initMap()
-    mapInitialized.value = true
-  } else if (normalizedView === 'map' && window.myMap) {
-    setTimeout(() => window.myMap.invalidateSize(), 100)
-  }
 }
 
 const setFilter = (code) => {
@@ -965,7 +964,6 @@ const runDashboardTick = () => {
   now.value = Date.now()
   advanceServerClocks()
   recomputeStats(now.value)
-  if (currentView.value === 'map') drawMarkers()
 }
 
 const mergeServersIntoList = (rawServers) => {
@@ -1036,7 +1034,6 @@ const refreshData = async () => {
 
         if (data.corsErrorSites?.length && !hasCorsError.value) hasCorsError.value = [...data.corsErrorSites]
         if (isLoading.value) isLoading.value = false
-        drawMarkers()
         sitesRemaining.value = Math.max(0, sitesRemaining.value - 1)
       })
       replayLatestReportUpdates(data)
@@ -1081,7 +1078,6 @@ const refreshData = async () => {
       latency_window: data.sysConfig?.latency_window || sysConfig.value.latency_window
     }
 
-    drawMarkers()
     isLoading.value = false
   } catch (e) {
     console.log('[INFO] Full refresh pending...', e)
@@ -1095,7 +1091,6 @@ const refreshData = async () => {
 // -------------------------------------------------------------------------
 let liveSockets = []
 let liveConnectionClosedByUser = false
-let themeObserver = null
 let timeUpdateInterval = null
 
 const stopLiveSockets = () => {
@@ -1192,123 +1187,6 @@ const handleVisibility = () => {
   }
 }
 
-const initMap = () => {
-  if (!window.L) {
-    const script = document.createElement('script')
-    script.src = getPublicAssetUrl('files/leaflet.js')
-    script.onload = () => {
-      loadLeafletCSS()
-    }
-    document.head.appendChild(script)
-  } else {
-    loadLeafletCSS()
-  }
-}
-
-const loadLeafletCSS = () => {
-  const link = document.createElement('link')
-  link.rel = 'stylesheet'
-  link.href = getPublicAssetUrl('files/leaflet.css')
-  document.head.appendChild(link)
-  link.onload = () => {
-    createMap()
-  }
-}
-
-const isMobile = () => /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || window.innerWidth < 768
-
-const createMap = () => {
-  const mobileView = isMobile()
-  window.myMap = window.L.map('map-container', {
-    zoomControl: false,
-    attributionControl: false,
-    minZoom: mobileView ? 1 : 1
-  }).setView(mobileView ? [35, 105] : [30, 10], mobileView ? 1 : 2)
-
-  window.L.control.zoom({ position: 'bottomright' }).addTo(window.myMap)
-
-  fetch(getPublicAssetUrl('files/world.zh.json'))
-    .then(res => res.json())
-    .then(worldGeoJson => {
-      window.worldGeoJson = worldGeoJson
-      drawMarkers()
-    })
-    .catch(e => console.error('[ERROR] Map load failed', e))
-}
-
-const regionCoords = {
-  'US': [37.09, -95.71], 'CN': [35.86, 104.19], 'JP': [36.20, 138.25], 'HK': [22.31, 114.16],
-  'SG': [1.35, 103.81], 'KR': [35.90, 127.76], 'DE': [51.16, 10.45], 'GB': [55.37, -3.43],
-  'NL': [52.13, 5.29], 'FR': [46.22, 2.21], 'CA': [56.13, -106.34], 'AU': [-25.27, 133.77],
-  'IN': [20.59, 78.96], 'BR': [-14.23, -51.92], 'RU': [61.52, 105.31], 'ZA': [-30.55, 22.93],
-  'TW': [23.69, 120.96], 'IT': [41.87, 12.56], 'SE': [60.12, 18.64], 'CH': [46.81, 8.22],
-  'ES': [40.46, -3.74], 'PL': [51.91, 19.14], 'FI': [61.92, 25.74], 'NO': [60.47, 8.46],
-  'DK': [56.26, 9.50], 'IE': [53.14, -7.69], 'AT': [47.51, 14.55], 'TR': [38.96, 35.24],
-  'AE': [23.42, 53.84], 'MY': [4.21, 101.97], 'TH': [15.87, 100.99], 'VN': [14.05, 108.27],
-  'PH': [12.87, 121.77], 'ID': [-0.78, 113.92]
-}
-
-let markersLayer, geoJsonLayer, currentMapDataStr = ""
-
-const getThemeColors = () => {
-  const isLight = document.body.classList.contains('light')
-  return {
-    bgPrimary: isLight ? '#0a0e14' : '#0a0e14',
-    bgSecondary: isLight ? '#e8e8e0' : '#12171f',
-    borderColor: isLight ? '#1e2a3a' : '#1e2a3a',
-    accentGreen: isLight ? '#00d4aa' : '#00d4aa',
-    colorBlack: isLight ? '#000' : '#000',
-    colorWhite: isLight ? '#fff' : '#fff'
-  }
-}
-
-const drawMarkers = () => {
-  if (!window.myMap || !window.worldGeoJson) return
-
-  const newDataStr = JSON.stringify(regionStats.value)
-  if (currentMapDataStr === newDataStr) return
-  currentMapDataStr = newDataStr
-
-  if (geoJsonLayer) window.myMap.removeLayer(geoJsonLayer)
-  if (markersLayer) markersLayer.clearLayers()
-  else markersLayer = window.L.layerGroup().addTo(window.myMap)
-
-  const colors = getThemeColors()
-  const activeIso2 = {}
-  for (const code in regionStats.value) {
-    const upperCode = code.toUpperCase()
-    activeIso2[upperCode] = true
-    if (upperCode === 'HK' || upperCode === 'TW' || upperCode === 'MO') {
-      activeIso2['CN'] = true
-    }
-  }
-
-  geoJsonLayer = window.L.geoJSON(window.worldGeoJson, {
-    style: function(feature) {
-      const isActive = activeIso2[feature.properties.iso_a2]
-      return {
-        fillColor: isActive ? colors.accentGreen : colors.borderColor,
-        weight: 1,
-        opacity: 0.8,
-        color: colors.bgPrimary,
-        fillOpacity: isActive ? 0.4 : 0.2
-      }
-    }
-  }).addTo(window.myMap)
-
-  for (const [code, count] of Object.entries(regionStats.value)) {
-    const upperCode = code.toUpperCase()
-    if (regionCoords[upperCode]) {
-      const icon = window.L.divIcon({
-        className: 'custom-map-marker',
-        html: `<div style="background:${colors.accentGreen}; color:${colors.colorBlack}; border-radius:50%; width:22px; height:22px; display:flex; align-items:center; justify-content:center; font-size:10px; font-weight:bold; border:2px solid ${colors.bgPrimary}; box-shadow:0 0 10px ${colors.accentGreen}80; font-family:JetBrains Mono,monospace;">${count}</div>`,
-        iconSize: [22,22]
-      })
-      window.L.marker(regionCoords[upperCode], {icon: icon}).addTo(markersLayer)
-    }
-  }
-}
-
 const getServerLink = (server) => {
   const bases = getApiBases()
   if (bases.length === 0) return `/server/${server.id}`
@@ -1351,19 +1229,6 @@ onMounted(async () => {
   runDashboardTick()
   timeUpdateInterval = setInterval(runDashboardTick, 1000)
 
-  if (currentView.value === 'map') {
-    switchView('map')
-  }
-
-  themeObserver = new MutationObserver((mutations) => {
-    mutations.forEach((mutation) => {
-      if (mutation.attributeName === 'class' && currentView.value === 'map') {
-        currentMapDataStr = ''
-        drawMarkers()
-      }
-    })
-  })
-  themeObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] })
 })
 
 onUnmounted(() => {
@@ -1374,6 +1239,5 @@ onUnmounted(() => {
   if (filterResizeObserver) filterResizeObserver.disconnect()
   if (timeUpdateInterval) clearInterval(timeUpdateInterval)
   stopLiveSockets()
-  if (themeObserver) themeObserver.disconnect()
 })
 </script>

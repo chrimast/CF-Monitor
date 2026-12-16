@@ -3248,11 +3248,90 @@ body::before {
     padding: 4px;
 }
 
-#map-container {
+.dashboard-world-map {
+    position: relative;
     width: 100%;
-    height: 500px;
+    height: 620px;
+    border-radius: 4px;
+    overflow: hidden;
+    background: var(--bg-secondary);
+}
+
+.dashboard-world-svg {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.dashboard-country {
+    fill: #1e2a3a;
+    fill-opacity: 0.2;
+    fill-rule: evenodd;
+    stroke: #0a0e14;
+    stroke-opacity: 0.8;
+    stroke-width: 0.8;
+    vector-effect: non-scaling-stroke;
+}
+
+.dashboard-country.hit {
+    fill: #00d4aa;
+    fill-opacity: 0.4;
+}
+
+.dashboard-country:hover {
+    fill-opacity: 0.55;
+    stroke: #00d4aa;
+}
+
+.dashboard-map-pin {
+    position: absolute;
+    z-index: 2;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transform: translate(-50%, -50%);
+    border: 2px solid #0a0e14;
+    border-radius: 50%;
+    background: #00d4aa;
+    box-shadow: 0 0 10px rgba(0, 212, 170, 0.5);
+    color: #000;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1;
+    cursor: default;
+}
+
+.dashboard-map-tip {
+    position: absolute;
+    z-index: 3;
+    box-sizing: border-box;
+    max-width: calc(100% - 16px);
+    padding: 6px 8px;
+    border: 1px solid var(--border-color);
     border-radius: 4px;
     background: var(--bg-secondary);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+    color: var(--text-primary);
+    font-size: 12px;
+    line-height: 1.4;
+    pointer-events: none;
+    word-break: break-all;
+}
+
+@media (max-width: 900px) {
+    .dashboard-world-map {
+        height: 460px;
+    }
+}
+
+@media (max-width: 600px) {
+    .dashboard-world-map {
+        height: 360px;
+    }
 }
 
 /* --------------------------------------------------------------------------
@@ -5177,9 +5256,6 @@ body.mikus-theme .mikus-stats-mascot-img {
         gap: 8px;
     }
 
-    #map-container {
-        height: 260px;
-    }
 
     .servers-grid {
         grid-template-columns: 1fr;

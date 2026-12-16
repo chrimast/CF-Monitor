@@ -743,7 +743,6 @@ If you need airport transfers, business transportation, or private chauffeur ser
 - [Vue 3](https://vuejs.org/)
 - [Vite](https://vite.dev/)
 - [Chart.js](https://www.chartjs.org/)
-- [Leaflet](https://leafletjs.com/)
 - Thanks to the [NodeSeek](https://www.nodeseek.com/post-763025-1) and [LINUX DO](https://linux.do/) communities for support and promotion
 
 ## License
