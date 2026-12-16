@@ -5,6 +5,7 @@ compatibility_date = "2024-12-01"
 compatibility_flags = ["nodejs_compat"]
 
 keep_vars = true
+minify = true
 
 # 定时任务：只挂 1 条每分钟触发器（Workers 免费套餐全账号最多 5 条）。
 # 离线/告警、到期/优选 的实际执行间隔在后台设置里自定义，scheduled() 按表达式过滤。

@@ -87,36 +87,49 @@
       <div v-else-if="page === 'dashboard'" class="settings-section">
         <div class="wafpanel-dash">
           <div class="wafpanel-map-wrap">
-            <div ref="mapEl" class="wafpanel-map" @mouseleave="hideMapTip" @click.self="hideMapTip">
+            <div ref="mapEl" class="wafpanel-map" @mouseleave="hideMapTip" @click.self="closeMapPopup">
               <svg
                 v-if="worldCountries.length"
                 class="wafpanel-world"
                 :viewBox="WORLD_MAP_VIEWBOX"
                 preserveAspectRatio="xMidYMid meet"
+                @click="closeMapPopup"
               >
                 <path
-                  v-for="country in worldCountries"
+                  v-for="country in mapCountries"
                   :key="country.key"
                   class="wafpanel-country"
+                  :class="{ hit: country.hits > 0 }"
                   :d="country.d"
-                  @mouseenter="showMapTip($event, countryLabel(country.code, country.name, currentLang))"
+                  @mouseenter="showMapTip($event, country.title, country.lines)"
                   @mousemove="moveMapTip($event)"
                   @mouseleave="hideMapTip"
                 />
               </svg>
               <span
-                v-for="pin in mapPins"
-                :key="pin.key"
-                class="wafpanel-bubble-pin wafpanel-bubble-pulse"
-                :style="pin.style"
-                @mouseenter="showMapTip($event, pin.title, pin.lines)"
+                v-for="dot in mapDots"
+                :key="dot.key"
+                class="wafpanel-map-dot"
+                :style="dot.style"
+                @mouseenter="showMapTip($event, dot.title, dot.lines)"
                 @mousemove="moveMapTip($event)"
                 @mouseleave="hideMapTip"
-                @click.stop="showMapTip($event, pin.title, pin.lines)"
-              >{{ pin.code }}</span>
-              <div v-if="mapTip" class="wafpanel-map-tip hoverinfo" :style="mapTip.style">
+                @click.stop="openMapPopup($event, dot)"
+              ></span>
+              <div v-if="!mapDots.length && worldCountries.length" class="wafpanel-map-empty">{{ trans.wafpanelNoMap }}</div>
+              <div v-if="mapTip && !mapPopup" class="wafpanel-map-tip hoverinfo" :style="mapTip.style">
                 <strong>{{ mapTip.title }}</strong>
                 <div v-for="(line, index) in mapTip.lines" :key="index">{{ line }}</div>
+              </div>
+              <div v-if="mapPopup" class="wafpanel-map-popup hoverinfo" :style="mapPopup.style" @click.stop>
+                <button type="button" class="wafpanel-map-popup-close" :aria-label="trans.close" @click="closeMapPopup">×</button>
+                <strong>{{ mapPopup.title }}</strong>
+                <div>{{ mapPopup.summary }}</div>
+                <div class="wafpanel-map-popup-list">
+                  <div v-for="(row, index) in mapPopup.rows" :key="index">
+                    {{ row.text }} <span class="wafpanel-map-popup-time">{{ row.time }}</span>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -516,7 +529,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { http } from '../../../utils/http'
 import { buildAdminViewQuery, parseAdminViewQuery, sameAdminViewQuery } from '../../../utils/adminView.js'
 import { currentLang } from '../../../utils/i18n.js'
-import { countryLabel, fitWorldMap, projectWorldPoint, separateOverlappingBubbles, WORLD_MAP_VIEWBOX } from '../../../utils/worldMap.js'
+import { countryLabel, fitWorldMap, projectWorldPoint, WORLD_MAP_VIEWBOX } from '../../../utils/worldMap.js'
+import { countryTotals, groupMapPoints, mapDotRadius, splitTipRows } from '../../../utils/wafMap.js'
 
 const props = defineProps({
   trans: { type: Object, required: true },
@@ -541,6 +555,7 @@ const worldCountries = shallowRef([])
 const mapEl = ref(null)
 const mapSize = reactive({ width: 0, height: 0 })
 const mapTip = ref(null)
+const mapPopup = ref(null)
 const logs = ref([])
 const logsTotal = ref(0)
 const logPage = ref(1)
@@ -780,77 +795,54 @@ const loadWorldMap = async () => {
   worldCountries.value = data.map(([code, name, d], index) => ({ key: `${code || 'x'}${index}`, code, name, d }))
 }
 
-const countryKey = (point) => {
-  const code = String(point.countryCode || '').trim().toUpperCase()
-  if (code) return code
-  const country = String(point.country || '').trim().toLowerCase()
-  return country
-}
+const fill = (template, values) => String(template || '').replace(/\{(\w+)\}/g, (match, key) => (key in values ? values[key] : match))
 
-const buildBubbles = () => {
-  const grouped = new Map()
-  mapPoints.value.forEach((point) => {
-    const latitude = Number(point.lat)
-    const longitude = Number(point.lon)
-    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return
-    const key = countryKey(point)
-    if (!key) return
-    const item = grouped.get(key) || {
-      latSum: 0,
-      lonSum: 0,
-      samples: 0,
-      count: 0,
-      country: point.country || key,
-      code: String(point.countryCode || '').trim().toUpperCase(),
-      rows: []
-    }
-    item.count += Number(point.count) || 0
-    item.latSum += latitude
-    item.lonSum += longitude
-    item.samples += 1
-    if (point.country) item.country = point.country
-    if (point.countryCode) item.code = String(point.countryCode).trim().toUpperCase()
-    item.rows.push({
-      city: point.city || point.region || '',
-      ip: point.ip || '',
-      count: Number(point.count) || 0
-    })
-    grouped.set(key, item)
-  })
-  return [...grouped.entries()].map(([key, item]) => ({
-    key,
-    name: item.country,
-    latitude: item.latSum / item.samples,
-    longitude: item.lonSum / item.samples,
-    radius: Math.min(18, 6 + Math.log(item.count + 1) * 2.6),
-    country: item.country,
-    code: item.code || '',
-    count: item.count,
-    rows: item.rows.sort((a, b) => b.count - a.count)
-  }))
-}
+const mapTotals = computed(() => countryTotals(mapPoints.value))
 
-// 气泡按容器尺寸换算成屏幕坐标，窗口或布局变化只重算位置，不重画国家轮廓。
-const mapPins = computed(() => {
+// 有拦截记录的国家着色，悬停显示国家名和拦截次数。
+const mapCountries = computed(() => worldCountries.value.map((country) => {
+  const hits = country.code ? mapTotals.value[country.code] || 0 : 0
+  return {
+    ...country,
+    hits,
+    title: countryLabel(country.code, country.name, currentLang.value),
+    lines: hits ? [fill(props.trans.wafpanelMapHits, { count: hits })] : []
+  }
+}))
+
+const mapRowText = (item) => fill(props.trans.wafpanelMapRow, { ip: item.ip, count: item.count })
+
+// 同一地点的 IP 合成一个半透明小点，位置取该地点的真实经纬度，不做避让。
+const mapDots = computed(() => {
   const { scale, offsetX, offsetY } = fitWorldMap(mapSize.width, mapSize.height)
   if (!scale) return []
-  const placed = buildBubbles().map((bubble) => {
-    const [x, y] = projectWorldPoint(bubble.longitude, bubble.latitude)
-    return { ...bubble, x: offsetX + x * scale, y: offsetY + y * scale, r: bubble.radius }
-  })
-  return separateOverlappingBubbles(placed).map((bubble, index) => ({
-    key: bubble.key,
-    code: bubble.code,
-    title: bubble.country || bubble.name,
-    lines: bubble.rows.map((row) => `${row.city || bubble.country} ${row.ip} × ${row.count}`),
-    style: {
-      left: `${bubble.x}px`,
-      top: `${bubble.y}px`,
-      width: `${bubble.r * 2}px`,
-      height: `${bubble.r * 2}px`,
-      animationDelay: `${-((index * 0.17) % 1.8)}s`
+  return groupMapPoints(mapPoints.value).map((group, index) => {
+    const [x, y] = projectWorldPoint(group.lon, group.lat)
+    const radius = mapDotRadius(group.count)
+    const name = countryLabel(group.countryCode, group.country || group.countryCode, currentLang.value)
+    const place = [group.region, group.city].filter((value, i, all) => value && all.indexOf(value) === i).join(' ')
+    const title = place ? `${name} · ${place}` : name
+    const total = mapTotals.value[group.countryCode]
+    const { shown, hidden } = splitTipRows(group.items)
+    const lines = [
+      ...(total ? [fill(props.trans.wafpanelMapCountryTotal, { count: total })] : []),
+      ...shown.map(mapRowText),
+      ...(hidden ? [fill(props.trans.wafpanelMapMore, { count: hidden })] : [])
+    ]
+    return {
+      key: `${group.countryCode || group.country}|${group.region}|${group.city}|${index}`,
+      title,
+      lines,
+      summary: fill(props.trans.wafpanelMapGroup, { ips: group.items.length, count: group.count }),
+      rows: group.items.map((item) => ({ text: mapRowText(item), time: item.last_time })),
+      style: {
+        left: `${offsetX + x * scale}px`,
+        top: `${offsetY + y * scale}px`,
+        width: `${radius * 2}px`,
+        height: `${radius * 2}px`
+      }
     }
-  }))
+  })
 })
 
 // 提示框始终贴着鼠标并落在地图内：靠右 / 靠下时改用 right / bottom 定位。
@@ -873,6 +865,21 @@ const moveMapTip = (event) => {
 }
 
 const hideMapTip = () => {
+  mapTip.value = null
+}
+
+// 点击圆点：弹层可滚动，列出该地点全部 IP、拦截次数和最近一次拦截时间；点地图空白处或关闭按钮收起。
+const openMapPopup = (event, dot) => {
+  const el = mapEl.value
+  if (!el) return
+  showMapTip(event, dot.title, dot.lines)
+  const style = mapTip.value?.style || {}
+  mapPopup.value = { title: dot.title, summary: dot.summary, rows: dot.rows, style }
+  mapTip.value = null
+}
+
+const closeMapPopup = () => {
+  mapPopup.value = null
   mapTip.value = null
 }
 

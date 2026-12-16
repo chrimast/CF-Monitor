@@ -45,7 +45,7 @@ test('the dashboard map no longer depends on Leaflet or a runtime GeoJSON downlo
   for (const path of ['public/files/leaflet.js', 'public/files/leaflet.css']) {
     assert.equal(existsSync(join(root, path)), false, path)
   }
-  assert.ok(existsSync(join(root, 'public/files/world.zh.json')), 'world.zh.json is still the source for the generated map data')
+  assert.ok(existsSync(join(root, 'scripts/data/world.zh.json')), 'world.zh.json is still the source for the generated map data')
   assert.ok(!/leaflet/i.test(read('src/frontend/styles/main.css')))
   assert.ok(!/leaflet/i.test(read('README-en.md')))
 })

@@ -43,7 +43,7 @@ const renderMikusStartupLoading = (siteTitle) => {
   if (!loading || loading.dataset.mikusRendered === '1') return
 
   const title = escapeHtml(String(siteTitle || 'Komari').trim() || 'Komari')
-  const loliUrl = getMikusAssetUrl('loli.gif')
+  const loliUrl = getMikusAssetUrl('loli.webp')
   const logoUrl = getMikusAssetUrl('miku.png')
   loading.dataset.mikusRendered = '1'
   loading.classList.add('mikus-startup')

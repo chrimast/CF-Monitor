@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 把 public/files/world.zh.json 预先投影并简化，生成 WAF 地图使用的紧凑 SVG 路径。
+// 把 scripts/data/world.zh.json 预先投影并简化，生成 WAF 地图使用的紧凑 SVG 路径。
 // 用法：node scripts/build-world-map.mjs
 import fs from 'node:fs'
 import path from 'node:path'
@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { projectWorldPoint, WORLD_MAP_HEIGHT } from '../src/frontend/utils/worldMap.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const source = path.join(root, 'public/files/world.zh.json')
+const source = path.join(root, 'scripts/data/world.zh.json')
 const target = path.join(root, 'src/frontend/utils/worldMapData.js')
 
 const TOLERANCE = 0.45 // 简化容差，单位为 viewBox 像素
@@ -115,6 +115,6 @@ for (const feature of geojson.features) {
   countries.push([/^[A-Z]{2}$/.test(props.iso_a2) ? props.iso_a2 : '', props.name || props.full_name || '', d])
 }
 
-const banner = `// 由 scripts/build-world-map.mjs 从 public/files/world.zh.json（MIT）生成，请勿手工修改。\n// 每项为 [国家代码, 中文名, SVG 路径]，坐标系见 utils/worldMap.js（宽 1000，高 ${WORLD_MAP_HEIGHT}）。\n`
+const banner = `// 由 scripts/build-world-map.mjs 从 scripts/data/world.zh.json（MIT）生成，请勿手工修改。\n// 每项为 [国家代码, 中文名, SVG 路径]，坐标系见 utils/worldMap.js（宽 1000，高 ${WORLD_MAP_HEIGHT}）。\n`
 fs.writeFileSync(target, `${banner}export default ${JSON.stringify(countries)}\n`)
 console.log(`countries=${countries.length} bytes=${fs.statSync(target).size}`)

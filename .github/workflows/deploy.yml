@@ -56,6 +56,7 @@ jobs:
           compatibility_flags = ["nodejs_compat"]
           workers_dev = true
           keep_vars = true
+          minify = true
 
           [triggers]
           crons = ["*/1 * * * *"]
